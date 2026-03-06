@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<!-- Created with https://packager.turbowarp.org/ -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src * 'self' 'unsafe-inline' 'unsafe-eval' data: blob:">
+  <title>约翰的农场</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: #000;
+      color: #fff;
+      font-family: sans-serif;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #app {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+    }
+    #loading {
+      background: #222;
+    }
+    #loading-bar {
+      width: 80%;
+      height: 20px;
+      background: #444;
+      margin-top: 20px;
+      overflow: hidden;
+    }
+    #loading-inner {
+      width: 0%;
+      height: 100%;
+      background: #4CAF50;
+      transition: width 0.2s ease;
+    }
+    #error {
+      background: #b71c1c;
+      color: white;
+      text-align: left;
+      overflow: auto;
+    }
+    #error-stack {
+      font-family: monospace;
+      font-size: 12px;
+      margin-top: 10px;
+      white-space: pre-wrap;
+      max-height: 70vh;
+      overflow: auto;
+    }
+    #launch {
+      cursor: pointer;
+      background: #1976D2;
+    }
+    #launch:hover {
+      background: #1565C0;
+    }
+  </style>
+  <meta name="theme-color" content="#000000">
+  <!-- 引入Poki SDK -->
+  <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="launch" class="screen" hidden title="Click to start">
+    <h1>Click to start</h1>
+  </div>
+  <div id="loading" class="screen">
+    <div>Loading...</div>
+    <div id="loading-bar">
+      <div id="loading-inner"></div>
+    </div>
+  </div>
+  <div id="error" class="screen" hidden>
+    <div id="error-message"></div>
+    <div id="error-stack"></div>
+  </div>
+
+  <script src="script.js"></script>
+  <script>
+    // ========== 1. 全局变量与基础工具函数 ==========
+    const appElement = document.getElementById('app');
+    const launchScreen = document.getElementById('launch');
+    const loadingScreen = document.getElementById('loading');
+    const loadingInner = document.getElementById('loading-inner');
+    const errorScreen = document.getElementById('error');
+    const errorScreenMessage = document.getElementById('error-message');
+    const errorScreenStack = document.getElementById('error-stack');
+
+    // 错误处理
+    const handleError = (error) => {
+      console.error(error);
+      if (!errorScreen.hidden) return;
+      errorScreen.hidden = false;
+      errorScreenMessage.textContent = '' + error;
+      let debug = error && error.stack || 'no stack';
+      debug += '\nUser agent: ' + navigator.userAgent;
+      errorScreenStack.textContent = debug;
+    };
+
+    // 加载进度
+    const setProgress = (progress) => {
+      if (loadingInner) loadingInner.style.width = progress * 100 + '%';
+    };
+
+    // 插值函数
+    const interpolate = (a, b, t) => a + t * (b - a);
+
+    // ========== 2. 初始化TurboWarp运行时 ==========
+    let scaffolding; // 全局声明，方便Poki调用
+    try {
+      setProgress(0.1);
+      scaffolding = new Scaffolding.Scaffolding();
+      scaffolding.width = 480;
+      scaffolding.height = 360;
+      scaffolding.resizeMode = "preserve-ratio";
+      scaffolding.editableLists = false;
+      scaffolding.usePackagedRuntime = true;
+      scaffolding.setup();
+      scaffolding.appendTo(appElement);
+
+      const vm = scaffolding.vm;
+      window.scaffolding = scaffolding;
+      window.vm = vm;
+      window.Scratch = {
+        vm,
+        renderer: vm.renderer,
+        audioEngine: vm.runtime.audioEngine,
+        bitmapAdapter: vm.runtime.v2BitmapAdapter,
+        videoProvider: vm.runtime.ioDevices.video.provider
+      };
+
+      // 游戏配置
+      scaffolding.setUsername("player####".replace(/#/g, () => Math.floor(Math.random() * 10)));
+      scaffolding.setAccentColor("#ff4c4c");
+
+      // 云数据配置
+      try {
+        scaffolding.addCloudProvider(new Scaffolding.Cloud.WebSocketProvider(
+          ["wss://clouddata.turbowarp.org","wss://clouddata.turbowarp.xyz"], 
+          "p4-@约翰的农场.sb3"
+        ));
+      } catch (error) {
+        console.error("云数据初始化失败:", error);
+      }
+
+      // 性能配置
+      vm.setTurboMode(false);
+      if (vm.setInterpolation) vm.setInterpolation(false);
+      if (vm.setFramerate) vm.setFramerate(30);
+      if (vm.renderer.setUseHighQualityRender) vm.renderer.setUseHighQualityRender(false);
+      if (vm.setRuntimeOptions) vm.setRuntimeOptions({
+        fencing: true,
+        miscLimits: true,
+        maxClones: 300,
+      });
+      if (vm.setCompilerOptions) vm.setCompilerOptions({
+        enabled: true,
+        warpTimer: false
+      });
+      if (vm.renderer.setMaxTextureDimension) vm.renderer.setMaxTextureDimension(2048);
+      if (vm.runtime.setEnforcePrivacy) vm.runtime.setEnforcePrivacy(false);
+
+      // 插件配置
+      if (typeof ScaffoldingAddons !== 'undefined') {
+        ScaffoldingAddons.run(scaffolding, {
+          "gamepad":false,
+          "pointerlock":false,
+          "specialCloudBehaviors":false,
+          "unsafeCloudBehaviors":false,
+          "pause":false
+        });
+      }
+
+      // 扩展安全配置
+      scaffolding.setExtensionSecurityManager({
+        getSandboxMode: () => 'unsandboxed',
+        canLoadExtensionFromProject: () => true
+      });
+      for (const extension of []) {
+        vm.extensionManager.loadExtensionURL(extension);
+      }
+    } catch (e) {
+      handleError(e);
+    }
+
+    // ========== 3. 项目数据加载 ==========
+    const getProjectData = (function() {
+      const storage = scaffolding.storage;
+      storage.onprogress = (total, loaded) => {
+        setProgress(interpolate(0.2, 0.98, loaded / total));
+      };
+      
+      storage.addWebStore(
+        [
+          storage.AssetType.ImageVector,
+          storage.AssetType.ImageBitmap,
+          storage.AssetType.Sound,
+          storage.AssetType.Font
+        ].filter(i => i),
+        (asset) => new URL('./assets/' + asset.assetId + '.' + asset.dataFormat, location).href
+      );
+
+      return () => new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.onload = () => resolve(xhr.response);
+        xhr.onerror = () => {
+          if (location.protocol === 'file:') {
+            reject(new Error('Zip模式需在服务器运行，建议改用Plain HTML导出'));
+          } else {
+            reject(new Error('项目数据加载失败'));
+          }
+        };
+        xhr.onprogress = (e) => {
+          if (e.lengthComputable) {
+            setProgress(interpolate(0.1, 0.2, e.loaded / e.total));
+          }
+        };
+        xhr.responseType = 'arraybuffer';
+        xhr.open('GET', "./assets/project.json");
+        xhr.send();
+      });
+    })();
+
+    // ========== 4. Poki SDK核心适配逻辑 ==========
+    // 替换为你的Poki平台Game ID（必填！）
+    const POKI_GAME_ID = "你的Game ID"; 
+
+    // Poki生命周期埋点
+    function pokiGameStart() {
+      if (PokiSDK?.gameplayStart) {
+        PokiSDK.gameplayStart();
+        console.log("Poki: 游戏开始事件上报成功");
+      }
+    }
+    function pokiGameStop() {
+      if (PokiSDK?.gameplayStop) {
+        PokiSDK.gameplayStop();
+        console.log("Poki: 游戏暂停/结束事件上报成功");
+      }
+    }
+    function pokiGameLoadingFinished() {
+      if (PokiSDK?.gameLoadingFinished) {
+        PokiSDK.gameLoadingFinished();
+        console.log("Poki: 游戏加载完成事件上报成功");
+      }
+    }
+
+    // 初始化Poki SDK
+    async function initPokiSDK() {
+      try {
+        await PokiSDK.init({ gameId: POKI_GAME_ID });
+        console.log("Poki SDK inited sucsess");
+        return true;
+      } catch (err) {
+        console.error("Poki SDK inited failure:", err);
+        return false; // 失败仍继续启动游戏
+      }
+    }
+
+    // ========== 5. 游戏启动主逻辑 ==========
+    const run = async () => {
+      // 1. 初始化Poki SDK
+      await initPokiSDK();
+
+      try {
+        // 2. 加载游戏数据
+        const projectData = await getProjectData();
+        await scaffolding.loadProject(projectData);
+        setProgress(1);
+        loadingScreen.hidden = true;
+
+        // 3. 上报Poki加载完成
+        pokiGameLoadingFinished();
+
+        // 4. 显示启动界面
+        launchScreen.hidden = false;
+        launchScreen.addEventListener('click', async () => {
+          launchScreen.hidden = true;
+          // 启动游戏
+          await scaffolding.start();
+          // 上报Poki游戏开始
+          pokiGameStart();
+          
+          // 监听游戏暂停/继续（可选，根据游戏逻辑调整）
+          vm.runtime.on('PAUSE', pokiGameStop);
+          vm.runtime.on('RESUME', pokiGameStart);
+        });
+
+      } catch (e) {
+        handleError(e);
+      }
+    };
+
+    // ========== 6. 启动入口 ==========
+    // 页面加载完成后启动
+    window.addEventListener('load', () => {
+      if (errorScreen.hidden) run().catch(handleError);
+    });
+
+    // 全局错误捕获
+    window.addEventListener('error', (e) => handleError(e.error));
+    window.addEventListener('unhandledrejection', (e) => handleError(e.reason));
+  </script>
+</body>
+</html>
